@@ -172,6 +172,7 @@ class PostgresSyncWorker:
             mime_type = primary_doc.metadata.get("mime type") or primary_doc.metadata.get("mime_type") or "text/plain"
             author = primary_doc.metadata.get("author") or DEFAULT_FALLBACK_TEXT
             created_at = primary_doc.metadata.get("created at") or primary_doc.metadata.get("created_at")
+            permissions_data = (primary_doc.metadata.get("permissions") or primary_doc.metadata.get("shared_permissions") or [])
 
             # 💡 關鍵 3：將該 file_id 的所有 Slide/Page 通通傳給切塊器 (SentenceSplitter)
             nodes = self.node_parser.get_nodes_from_documents(doc_list)
@@ -196,13 +197,14 @@ class PostgresSyncWorker:
                         folder_path = EXCLUDED.folder_path,
                         mime_type = EXCLUDED.mime_type,
                         author = EXCLUDED.author,
+                        shared_permissions = EXCLUDED.shared_permissions,
                         created_at = EXCLUDED.created_at,
                         modified_at = EXCLUDED.modified_at,
                         file_hash = EXCLUDED.file_hash,
                         synced_at = EXCLUDED.synced_at;
                 """, (
                     file_id, file_name, folder_path, mime_type, folder_input, author,
-                    Json(primary_doc.metadata.get("permissions", [])), created_at, modified_at, file_hash,
+                    Json(permissions_data), created_at, modified_at, file_hash,
                     current_sync_time
                 ))
 
@@ -210,10 +212,26 @@ class PostgresSyncWorker:
                 cur.execute("DELETE FROM document_chunks WHERE document_id = %s;", (file_id,))
 
                 # C. 一次性批次寫入新 Chunks
-                chunk_data = [
-                    (file_id, idx, node.get_content(), embed, Json(node.metadata))
-                    for idx, (node, embed) in enumerate(zip(nodes, embeddings))
-                ]
+                # chunk_data = [
+                #     (file_id, idx, node.get_content(), embed, Json(node.metadata))
+                #     for idx, (node, embed) in enumerate(zip(nodes, embeddings))
+                # ]
+                allowed_users = []
+                allowed_domains = []
+                for perm in permissions_data:
+                    if perm.get("type") == "user" and perm.get("emailAddress"):
+                        allowed_users.append(perm["emailAddress"].lower())
+                    elif perm.get("type") == "domain" and perm.get("domain"):
+                        allowed_domains.append(perm["domain"].lower())
+
+                chunk_data = []
+                for idx, (node, embed) in enumerate(zip(nodes, embeddings)):
+                    slim_meta = {
+                        "file_name": file_name,
+                        "allowed_users": allowed_users,
+                        "allowed_domains": allowed_domains
+                    }
+                    chunk_data.append((file_id, idx, node.get_content(), embed, Json(slim_meta)))
 
                 execute_values(
                     cur,

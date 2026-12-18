@@ -24,7 +24,9 @@ SIMILARITY_CUTOFF = 0.3   # 相似度門檻
 
 # 圖標設定
 # 設為 None 代表使用原廠預設頭像
-COMPANY_LOGO_PATH = "assets/logo.png"
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+COMPANY_LOGO_PATH = os.path.join(BASE_DIR, "assets", "logo_llm.png")
+ICON_PATH = os.path.join(BASE_DIR, "assets", "icon_llm.png")
 AVATAR_USER_ICON = None
 AVATAR_BOT_ICON = None
 

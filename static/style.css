@@ -1,0 +1,36 @@
+/* ==========================================
+   主內容區域 Layout 修正
+   ========================================== */
+/* 避免對話紀錄被底部的固定輸入框與警語遮擋 */
+.stMainBlockContainer {
+    padding-bottom: 30px !important;
+}
+
+/* 將右側 Main 區塊作為絕對定位基準 */
+[data-testid="stMain"] {
+    position: relative;
+}
+
+/* 壓縮底部原生 st.chat_input 懸浮邊距 */
+[data-testid="stBottom"] {
+    bottom: 12px !important;
+}
+
+/* ==========================================
+   固定頁尾免責警語 (Footer Disclaimer)
+   ========================================== */
+.footer-disclaimer {
+    position: fixed;
+    bottom: 15px;
+    left: auto;
+    right: auto;
+    width: 100%;
+    max-width: var(--st-main-content-width, 1000px);
+    text-align: center;
+    font-size: 0.72rem;
+    z-index: 999999;
+    pointer-events: none;
+
+    /* 自動適應深淺色主題 */
+    color: var(--text-color-subtle, #888888);
+}

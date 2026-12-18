@@ -15,14 +15,12 @@ from llama_index.core.postprocessor import SimilarityPostprocessor
 from llama_index.core.response_synthesizers import get_response_synthesizer
 
 import config
+import logging
 
 class RAGEngine:
     def __init__(self):
         # 1. 設定 LLM 與 Embedding
-        Settings.llm = Gemini(
-            model_name=config.LLM_MODEL_NAME, 
-            api_key=config.GEMINI_API_KEY
-        )
+        self._init_llm()
         Settings.embed_model = HuggingFaceEmbedding(
             model_name=config.EMBED_MODEL_NAME
         )
@@ -31,20 +29,135 @@ class RAGEngine:
             chunk_overlap=config.CHUNK_OVERLAP
         )
 
-        # 2. 建立原生 psycopg2 連線池 (對齊 PostgresSyncWorker)
-        self.conn = psycopg2.connect(
-            host=config.POSTGRES_HOST,
-            port=config.POSTGRES_PORT,
-            dbname=config.POSTGRES_DB,
-            user=config.POSTGRES_USER,
-            password=config.POSTGRES_PASSWORD
-        )
+        # 2. 建立原生 psycopg2 連線池
+        # self.conn = psycopg2.connect(
+        #     host=config.POSTGRES_HOST,
+        #     port=config.POSTGRES_PORT,
+        #     dbname=config.POSTGRES_DB,
+        #     user=config.POSTGRES_USER,
+        #     password=config.POSTGRES_PASSWORD
+        # )
+        self.conn = None
+        self._connect_db()  # 嘗試連線，但允許失敗
+        self.llm_init_error = None # 記錄 LLM 初始化時的錯誤
 
         # 3. 載入 BGE Reranker 模型
         self.reranker = FlagEmbeddingReranker(
             top_n=config.RERANK_TOP_K, 
             model=config.RERANKER_MODEL_NAME
         )
+
+    def _connect_db(self):
+        """嘗試建立 PostgreSQL 資料庫連線"""
+        try:
+            self.conn = psycopg2.connect(
+                host=config.POSTGRES_HOST,
+                port=config.POSTGRES_PORT,
+                dbname=config.POSTGRES_DB,
+                user=config.POSTGRES_USER,
+                password=config.POSTGRES_PASSWORD
+            )
+            logging.info("Successfully connected to PostgreSQL.")
+        except Exception as e:
+            logging.warning(f"Failed to connect to PostgreSQL: {e}")
+            self.conn = None
+    
+    def _init_llm(self):
+        """嘗試初始化 Gemini LLM"""
+        try:
+            # 初始化 Gemini，若 Key 錯會在此處丟出 Exception
+            Settings.llm = Gemini(
+                model_name=config.LLM_MODEL_NAME,
+                api_key=config.GEMINI_API_KEY
+            )
+            
+            self.llm_init_error = None
+        except Exception as e:
+            logging.warning(f"Failed to initialize Gemini LLM: {e}")
+            Settings.llm = None
+            self.llm_init_error = e  # 保存 Exception 供健康檢查使用
+    
+    def is_db_connected(self) -> bool:
+        """輕量檢查 PostgreSQL 連線狀態，斷線時自動嘗試重新連線"""
+        try:
+            # 若當前無連線或連線已關閉，嘗試重新連線
+            if self.conn is None or self.conn.closed != 0:
+                self._connect_db()
+
+            if self.conn is None:
+                return False
+
+            # 測試執行 SELECT 1
+            with self.conn.cursor() as cur:
+                cur.execute("SELECT 1;")
+                return True
+        except Exception as e:
+            logging.warning(f"DB ping check failed: {e}")
+            self.conn = None
+            return False
+    
+    def get_db_stats(self) -> dict:
+        """取得資料庫目前的統計資訊"""
+        stats = {
+            "total_documents": 0,
+            "total_chunks": 0,
+            "last_synced_at": "無資料"
+        }
+        if not self.is_db_connected():
+            return stats
+
+        try:
+            with self.conn.cursor() as cur:
+                # 1. 統計文件總數與最新同步時間
+                cur.execute("""
+                    SELECT 
+                        COUNT(*), 
+                        TO_CHAR(MAX(synced_at), 'YYYY-MM-DD HH24:MI')
+                    FROM documents;
+                """)
+                row = cur.fetchone()
+                if row:
+                    stats["total_documents"] = row[0] or 0
+                    stats["last_synced_at"] = row[1] or "尚未同步"
+
+                # 2. 統計向量區塊 (Chunks) 總數量
+                cur.execute("SELECT COUNT(*) FROM document_chunks;")
+                chunk_row = cur.fetchone()
+                if chunk_row:
+                    stats["total_chunks"] = chunk_row[0] or 0
+
+        except Exception as e:
+            logging.warning(f"取得 DB 統計數據失敗: {e}")
+
+        return stats
+    
+    def ping_llm_api(self) -> tuple[bool, str]:
+        """測試 Gemini API 連線與 API Key 狀態"""
+        # 1. 檢查是否有 Key
+        if not config.GEMINI_API_KEY:
+            return False, "未設定 API KEY"
+
+        # 2. 檢查初始化階段是否就已失敗
+        if self.llm_init_error is not None or Settings.llm is None:
+            err_str = str(self.llm_init_error)
+            if "Unauthenticated" in err_str or "401" in err_str or "API_KEY_INVALID" in err_str:
+                return False, "API Key 無效或驗證失敗 (401)"
+            return False, f"初始化失敗: {err_str[:25]}..."
+
+        # 3. 嘗試發送 Request 測試
+        try:
+            response = Settings.llm.complete("ping")
+            if response and response.text:
+                return True, "API 連線正常"
+            return False, "API 未回應內容"
+        except Exception as e:
+            err_str = str(e)
+            if "ResourceExhausted" in err_str or "429" in err_str:
+                return False, "API 配額超出上限 (429)"
+            elif "Unauthenticated" in err_str or "401" in err_str:
+                return False, "API Key 無效 (401)"
+            else:
+                return False, f"連線失敗: {err_str[:25]}..."
 
     def _retrieve_pgvector(self, query_str: str, top_k: int = 15) -> List[NodeWithScore]:
         """⚡ 原生 pgvector 向量檢索：直接 JOIN documents 取得完整的檔名與路徑"""

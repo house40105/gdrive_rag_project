@@ -40,3 +40,6 @@ Thumbs.db
 # ==========================================
 *.log
 /tmp/
+logo_orig.png
+logo_llm.png
+icon_llm.png

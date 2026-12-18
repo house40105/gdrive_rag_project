@@ -58,7 +58,8 @@ class DriveService:
             response = service.files().list(
                 q=query,
                 spaces='drive',
-                fields='nextPageToken, files(id, name, mimeType)',
+                # fields='nextPageToken, files(id, name, mimeType)',
+                fields='nextPageToken, files(id, name, mimeType, permissions, owners, createdTime, modifiedTime)',
                 pageToken=page_token,
                 supportsAllDrives=True,
                 includeItemsFromAllDrives=True
@@ -77,7 +78,11 @@ class DriveService:
                     file_metas.append({
                         'id': f_id,
                         'name': f_name,
-                        'path': relative_path
+                        'path': relative_path,
+                        'permissions': f.get('permissions', []),
+                        'owners': f.get('owners', []),
+                        'createdTime': f.get('createdTime'),
+                        'modifiedTime': f.get('modifiedTime')
                     })
 
             page_token = response.get('nextPageToken', None)
@@ -126,18 +131,19 @@ class DriveService:
                         for doc in single_docs:
                             doc.metadata["file path"] = f_path
                             doc.metadata["file name"] = f_name
+                            doc.metadata["permissions"] = file_info.get("permissions", [])
                             documents.append(doc)
                 except Exception as file_err:
                     # 遭遇壞檔或欠缺第三方套件 (如 python-pptx) 時，僅印出警告並 continue 處理下一檔
                     logging.warning(f"檔案解析失敗已自動 Skip: `{f_path}` (ID: {f_id}) | 錯誤: {str(file_err)}")
                     continue
 
-            logging.debug(f"\n================ [DriveLoader 成功載入檔案數: {len(documents)}] ================")
+            logging.debug(f"================ [DriveLoader 成功載入檔案數: {len(documents)}] ================")
             for idx, doc in enumerate(documents, start=1):
                 doc_id = doc.doc_id or doc.metadata.get("file id") or doc.metadata.get("id") or "N/A"
                 doc_name = doc.metadata.get("file path") or doc.metadata.get("file name") or "N/A"
                 
-                logging.debug(f"\n[Drive File #{idx}] - {doc_name} (ID: {doc_id})")
+                logging.debug(f"[Drive File #{idx}] - {doc_name} (ID: {doc_id})")
                 for k, v in doc.metadata.items():
                     logging.debug(f"   ├─ {k}: {v}")
             logging.debug("========================================================================\n")
