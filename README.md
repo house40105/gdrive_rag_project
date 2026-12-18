@@ -270,38 +270,6 @@ Each answer can be expanded to show **📚 Reference sources**. When `DEBUG_MODE
 
 ---
 
-## Database Schema
-
-```mermaid
-erDiagram
-    documents ||--o{ document_chunks : "has (ON DELETE CASCADE)"
-    documents {
-        varchar id PK "Google Drive file ID"
-        varchar file_name
-        varchar mime_type
-        varchar folder_id "Sync scope"
-        text folder_path
-        varchar author
-        jsonb shared_permissions
-        timestamptz created_at
-        timestamptz modified_at
-        varchar file_hash "SHA-256"
-        boolean is_trashed
-        timestamptz synced_at "Mark-and-sweep GC"
-    }
-    document_chunks {
-        uuid id PK
-        varchar document_id FK
-        int chunk_index
-        text content
-        vector embedding "vector(512), HNSW cosine"
-        jsonb metadata "file_name, allowed_users, allowed_domains"
-        timestamptz created_at
-    }
-```
-
----
-
 ## Design Decisions & Evolution
 
 The `deprecated/` directory records how the architecture changed during the POC:
