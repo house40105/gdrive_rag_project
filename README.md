@@ -296,7 +296,13 @@ The `deprecated/` directory records how the architecture changed during the POC:
 - Retrieved document content is treated as **untrusted input** in the system prompt to reduce indirect prompt-injection risk.
 
 ---
+### Verify Available Gemini Models
 
+Check which Gemini model IDs your API key can access via the `ListModels` endpoint:
+
+```bash
+curl -s "https://generativelanguage.googleapis.com/v1beta/models?key=$GEMINI_API_KEY" | jq '.models[].name'
+---
 ## Disclaimer
 
 AI-generated answers may be inaccurate. Always verify important information against the linked source documents.
