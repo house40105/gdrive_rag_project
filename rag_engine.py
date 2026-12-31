@@ -251,12 +251,6 @@ class RAGEngine:
 
         # 4. 判斷是否有通過門檻的文件
         if not filtered_nodes:
-            prompt = qa_template.format(
-                query_str=user_query, 
-                context_str="No relevant context available from the knowledge base."
-            )
-            llm_response = Settings.llm.complete(prompt)
-            
             class StandaloneResponse:
                 def __init__(self, text: str = "", debug: dict = None):
                     self.response = text
@@ -269,7 +263,17 @@ class RAGEngine:
                 def get_source_nodes(self):
                     return self.source_nodes
             
-            return StandaloneResponse(text=str(llm_response.text), debug=debug_info)
+            # prompt = qa_template.format(
+            #     query_str=user_query, 
+            #     context_str="No relevant context available from the knowledge base."
+            # )
+            # llm_response = Settings.llm.complete(prompt)
+            # return StandaloneResponse(text=str(llm_response.text), debug=debug_info)
+
+            fallback_msg = "No relevant context available from the knowledge base.。"
+            return StandaloneResponse(text=fallback_msg, debug=debug_info)
+            
+            
 
         else:
             synthesizer = get_response_synthesizer(
